@@ -3,17 +3,17 @@
 import { useEffect, useState } from "react";
 import type { CoachInfo, ProfileId } from "@/lib/types";
 import { api, type BootData } from "./api";
-import { Generate } from "./Generate";
 import { Gym } from "./Gym";
 import { HistoryView } from "./HistoryView";
 import { Barbell, IconGym, IconHistory, IconToday, IconWeek } from "./icons";
 import { Player } from "./Player";
 import { Banner } from "./Photo";
+import { ProgramBuilder } from "./ProgramBuilder";
+import { ProgramView } from "./ProgramView";
 import { Settings } from "./Settings";
 import { Today } from "./Today";
-import { Week } from "./Week";
 
-type View = "today" | "week" | "gym" | "history" | "generate" | "player" | "settings";
+type View = "today" | "program" | "gym" | "history" | "build" | "player" | "settings";
 
 export function App() {
   const [phase, setPhase] = useState<"boot" | "pick" | "app">("boot");
@@ -23,8 +23,7 @@ export function App() {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [coach, setCoach] = useState<CoachInfo>({ mode: "builtin", provider: null });
   const [vapid, setVapid] = useState("");
-  const [todayDay, setTodayDay] = useState(0);
-  const [assignDay, setAssignDay] = useState<number | null>(null);
+  const [, setTodayDay] = useState(0);
 
   useEffect(() => {
     if ("serviceWorker" in navigator) {
@@ -101,7 +100,7 @@ export function App() {
     );
   }
 
-  const showNav = view === "today" || view === "week" || view === "gym" || view === "history";
+  const showNav = view === "today" || view === "program" || view === "gym" || view === "history";
   const name = profileId === "dad" ? "Dad" : "Mom";
 
   return (
@@ -124,11 +123,8 @@ export function App() {
         {view === "today" ? (
           <Today
             profileId={profileId}
-            onGenerate={() => {
-              setAssignDay(null);
-              setView("generate");
-            }}
-            onGym={() => setView("gym")}
+            onBuild={() => setView("build")}
+            onProgram={() => setView("program")}
             onStart={(id) => {
               setSessionId(id);
               setView("player");
@@ -139,28 +135,20 @@ export function App() {
             }}
           />
         ) : null}
-        {view === "week" ? (
-          <Week
+        {view === "program" ? (
+          <ProgramView
             profileId={profileId}
-            onGenerateFor={(day) => {
-              setAssignDay(day);
-              setView("generate");
+            onBuild={() => setView("build")}
+            onStart={(id) => {
+              setSessionId(id);
+              setView("player");
             }}
           />
         ) : null}
         {view === "gym" ? <Gym profileId={profileId} /> : null}
         {view === "history" ? <HistoryView profileId={profileId} /> : null}
-        {view === "generate" ? (
-          <Generate
-            profileId={profileId}
-            todayDay={todayDay}
-            assignDay={assignDay}
-            onBack={() => setView(assignDay == null ? "today" : "week")}
-            onStarted={(id) => {
-              setSessionId(id);
-              setView("player");
-            }}
-          />
+        {view === "build" ? (
+          <ProgramBuilder profileId={profileId} onBack={() => setView("today")} onBuilt={() => setView("program")} />
         ) : null}
         {view === "player" && sessionId ? (
           <Player profileId={profileId} sessionId={sessionId} onExit={() => setView("today")} />
@@ -172,7 +160,7 @@ export function App() {
       {showNav ? (
         <nav className="nav" aria-label="Sections">
           <NavButton current={view} id="today" label="Today" icon={<IconToday />} onClick={setView} />
-          <NavButton current={view} id="week" label="Week" icon={<IconWeek />} onClick={setView} />
+          <NavButton current={view} id="program" label="Program" icon={<IconWeek />} onClick={setView} />
           <NavButton current={view} id="gym" label="Gym" icon={<IconGym />} onClick={setView} />
           <NavButton current={view} id="history" label="History" icon={<IconHistory />} onClick={setView} />
         </nav>

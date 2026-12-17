@@ -5,7 +5,7 @@
     "dev": "next dev -H 127.0.0.1 -p 3456",
     "build": "next build && node scripts/migrate.mjs",
     "start": "next start -H 127.0.0.1 -p 3456",
-    "test": "tsx --test src/lib/builtin.test.ts src/lib/reminders.test.ts src/lib/plan.test.ts",
+    "test": "tsx --test src/lib/builtin.test.ts src/lib/reminders.test.ts src/lib/plan.test.ts src/lib/program.test.ts src/lib/push-endpoint.test.ts",
     "icons": "node scripts/make-icons.mjs"
   },
   "dependencies": {

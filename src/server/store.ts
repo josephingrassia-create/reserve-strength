@@ -3,6 +3,7 @@ import { buildBuiltinWorkout, type CatalogItem } from "@/lib/builtin";
 import { sql } from "@/lib/db";
 import { CATEGORIES, SAFETY_LINE, type Equipment, type Profile, type ProfileId, type Session, type SetLog, type Workout, type WorkoutPlan } from "@/lib/types";
 import { DAY_LABELS, formatDateKey, greeting, laNow } from "@/lib/time";
+import { isAllowedPushEndpoint } from "@/lib/push-endpoint";
 import { clip, coercePlan, suggestWeight } from "@/lib/plan";
 import { completeJson, coachInfo, VISION_SYSTEM, workoutPrompt } from "@/server/ai";
 import { asBool, asIso, asJson, asNum, HttpError } from "@/server/http";
@@ -718,11 +719,11 @@ export async function saveSubscription(
   profileId: ProfileId,
   subscription: { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } },
 ) {
-  const endpoint = clip(subscription.endpoint, 2000);
+  const endpoint = typeof subscription.endpoint === "string" ? subscription.endpoint.trim() : "";
   const p256dh = clip(subscription.keys?.p256dh, 200);
   const auth = clip(subscription.keys?.auth, 200);
-  if (!endpoint.startsWith("https://") || !p256dh || !auth) {
-    throw new HttpError(400, "This phone did not share a notification address.");
+  if (!isAllowedPushEndpoint(endpoint) || !p256dh || !auth) {
+    throw new HttpError(400, "This phone did not share a notification address we can use.");
   }
   await sql(
     `insert into push_subscriptions (id, profile_id, endpoint, p256dh, auth)

@@ -22,6 +22,19 @@ export type HomeData = {
   equipmentCount: number;
   savedCount: number;
   coach: CoachInfo;
+  program: null | {
+    id: string;
+    title: string;
+    startDate: string;
+    currentWeek: number;
+    complete: boolean;
+    cue: string;
+    todayWorkout: null | { id: string; title: string; durationMin: number; exerciseCount: number; equipmentIds: string[] };
+    todayOnly: boolean;
+    todayNote: string;
+    next: null | { label: string; title: string };
+    days: number[];
+  };
 };
 
 export type WeekData = {

@@ -4,6 +4,7 @@ import { factForDate, reminderCopy } from "@/lib/facts";
 import { shouldSendReminder } from "@/lib/reminders";
 import { addCalendarDays, laNow, minutesOfDay, parseHHMM } from "@/lib/time";
 import { asBool } from "@/server/http";
+import { reminderTarget } from "@/server/programs";
 
 const SUBJECT = "mailto:reserve-strength@localhost";
 
@@ -71,12 +72,7 @@ export async function runReminders(): Promise<void> {
   );
   for (const profile of profiles) {
     const reminderMinutes = parseHHMM(profile.reminder_time) ?? 19 * 60 + 30;
-    const scheduled = await sql<{ title: string }>(
-      `select w.title from schedule s
-       join workouts w on w.id = s.workout_id
-       where s.profile_id = $1 and s.day_of_week = $2`,
-      [profile.id, tomorrow.dayOfWeek],
-    );
+    const scheduled = await reminderTarget(profile.id, tomorrow.dayOfWeek, tomorrow.dateKey);
     const already = await sql(
       "select profile_id from reminder_sends where profile_id = $1 and workout_date = $2",
       [profile.id, tomorrow.dateKey],

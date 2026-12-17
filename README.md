@@ -1,6 +1,6 @@
 # Reserve Strength
 
-A phone-first workout app for Mom and Dad at Vim + Vigor Reserve in Alamo. Each person has a profile, a weekly plan, logged weights, and an optional night-before reminder to pack a gym bag.
+A phone-first strength app for Mom and Dad at Vim + Vigor Reserve in Alamo. Each person builds a 6-week program, logs weights, and can get a night-before reminder to pack a gym bag.
 
 Open the published link in Chrome on Android, then use the menu and tap **Install app** or **Add to Home screen**.
 
