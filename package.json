@@ -1,0 +1,28 @@
+{
+  "name": "reserve-strength",
+  "private": true,
+  "scripts": {
+    "dev": "next dev -H 127.0.0.1 -p 3456",
+    "build": "next build && node scripts/migrate.mjs",
+    "start": "next start -H 127.0.0.1 -p 3456",
+    "test": "tsx --test src/lib/builtin.test.ts src/lib/reminders.test.ts src/lib/plan.test.ts src/lib/program.test.ts src/lib/push-endpoint.test.ts",
+    "icons": "node scripts/make-icons.mjs"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.3.0",
+    "next": "^15.5.0",
+    "pg": "^8.16.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "web-push": "^3.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@types/pg": "^8.15.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@types/web-push": "^3.6.4",
+    "tsx": "^4.20.0",
+    "typescript": "^5.8.0"
+  }
+}
