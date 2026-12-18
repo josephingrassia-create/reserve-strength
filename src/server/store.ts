@@ -3,6 +3,7 @@ import { buildBuiltinWorkout, type CatalogItem } from "@/lib/builtin";
 import { sql } from "@/lib/db";
 import { CATEGORIES, SAFETY_LINE, type Equipment, type Profile, type ProfileId, type Session, type SetLog, type Workout, type WorkoutPlan } from "@/lib/types";
 import { DAY_LABELS, formatDateKey, greeting, laNow } from "@/lib/time";
+import { tweakToday } from "@/lib/program";
 import { isAllowedPushEndpoint } from "@/lib/push-endpoint";
 import { clip, coercePlan, suggestWeight } from "@/lib/plan";
 import { completeJson, coachInfo, VISION_SYSTEM, workoutPrompt } from "@/server/ai";
@@ -424,7 +425,7 @@ export async function getHome(profileId: ProfileId) {
   const profile = await profileRow(profileId);
   const now = laNow();
   await sql(
-    `update sessions set status = 'completed', completed_at = coalesce(completed_at, now())
+    `update sessions set status = 'abandoned'
      where profile_id = $1 and status = 'active' and started_at < now() - interval '18 hours'`,
     [profileId],
   );
@@ -490,10 +491,10 @@ export async function getHome(profileId: ProfileId) {
   };
 }
 
-export async function startSession(profileId: ProfileId, workoutId: string): Promise<Session> {
+export async function startSession(profileId: ProfileId, workoutId: string, tweak?: string): Promise<Session> {
   const workout = await workoutById(profileId, workoutId);
   const history = await recentWeights(profileId);
-  const plan: WorkoutPlan = {
+  let plan: WorkoutPlan = {
     ...workout.plan,
     exercises: workout.plan.exercises.map((exercise) => ({
       ...exercise,
@@ -503,8 +504,9 @@ export async function startSession(profileId: ProfileId, workoutId: string): Pro
         exercise.suggestedWeightLb,
     })),
   };
+  if (tweak === "knee" || tweak === "short" || tweak === "shoulder") plan = tweakToday(plan, tweak);
   await sql(
-    `update sessions set status = 'completed', completed_at = coalesce(completed_at, now())
+    `update sessions set status = 'abandoned'
      where profile_id = $1 and status = 'active'`,
     [profileId],
   );
@@ -538,8 +540,9 @@ export async function getSession(profileId: ProfileId, id: string): Promise<Sess
     set_number: number;
     weight_lb: unknown;
     reps: unknown;
+    effort: string | null;
   }>(
-    `select log_key, exercise_name, set_number, weight_lb, reps
+    `select log_key, exercise_name, set_number, weight_lb, reps, effort
      from set_logs where session_id = $1 order by set_number asc`,
     [id],
   );
@@ -562,6 +565,7 @@ function mapLog(row: {
   set_number: number;
   weight_lb: unknown;
   reps: unknown;
+  effort?: string | null;
 }): SetLog {
   return {
     logKey: row.log_key,
@@ -569,6 +573,7 @@ function mapLog(row: {
     setNumber: Number(row.set_number),
     weightLb: asNum(row.weight_lb),
     reps: asNum(row.reps),
+    effort: row.effort ?? null,
   };
 }
 
@@ -590,12 +595,13 @@ export async function logSet(profileId: ProfileId, sessionId: string, input: Rec
   }
   const reps = Number(input.reps);
   if (!Number.isInteger(reps) || reps < 1 || reps > 100) throw new HttpError(400, "How many reps did you do?");
+  const effort = typeof input.effort === "string" ? clip(input.effort, 20) : null;
   await sql(
-    `insert into set_logs (id, session_id, profile_id, log_key, exercise_name, set_number, weight_lb, reps)
-     values ($1, $2, $3, $4, $5, $6, $7, $8)
+    `insert into set_logs (id, session_id, profile_id, log_key, exercise_name, set_number, weight_lb, reps, effort)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
      on conflict (session_id, log_key, set_number)
-     do update set weight_lb = excluded.weight_lb, reps = excluded.reps, exercise_name = excluded.exercise_name`,
-    [randomUUID(), sessionId, profileId, logKey, exercise.name, setNumber, weight, reps],
+     do update set weight_lb = excluded.weight_lb, reps = excluded.reps, exercise_name = excluded.exercise_name, effort = excluded.effort`,
+    [randomUUID(), sessionId, profileId, logKey, exercise.name, setNumber, weight, reps, effort],
   );
   return getSession(profileId, sessionId);
 }

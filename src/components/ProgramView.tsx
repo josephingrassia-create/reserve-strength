@@ -255,11 +255,9 @@ export function ProgramView({
               <button className="btn ghost" type="button" onClick={() => setMoveFrom(day.dayOfWeek)}>
                 Move {day.label}
               </button>
-              {program.viewingWeek === program.currentWeek ? (
-                <button className="btn primary" type="button" onClick={() => onStart(day.id)}>
-                  Start this workout
-                </button>
-              ) : null}
+              <button className="btn primary" type="button" onClick={() => onStart(day.id)}>
+                Start this workout
+              </button>
             </div>
           ) : null}
         </article>

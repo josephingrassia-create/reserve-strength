@@ -11,7 +11,8 @@ export async function POST(req: Request) {
     if (denied) return denied;
     const body = await readJson(req);
     const profileId = requireProfile(body.profileId);
-    return json({ session: await startSession(profileId, clipId(body.workoutId)) });
+    const tweak = body.tweak === "knee" || body.tweak === "short" || body.tweak === "shoulder" ? body.tweak : undefined;
+    return json({ session: await startSession(profileId, clipId(body.workoutId), tweak) });
   } catch (error) {
     return handleError(error);
   }

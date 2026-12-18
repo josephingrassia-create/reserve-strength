@@ -82,6 +82,12 @@ export function defaultDays(count: 2 | 3 | 4): number[] {
   return [1, 2, 4, 5];
 }
 
+export function est1rm(weight: number, reps: number): number {
+  if (!Number.isFinite(weight) || !Number.isFinite(reps) || weight <= 0 || reps <= 0) return 0;
+  if (reps === 1) return Math.round(weight);
+  return Math.round(weight * (1 + reps / 30));
+}
+
 export function daysBetween(startKey: string, todayKey: string): number {
   const start = utcNoon(startKey);
   const today = utcNoon(todayKey);

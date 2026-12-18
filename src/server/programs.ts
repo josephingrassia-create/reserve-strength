@@ -15,10 +15,10 @@ import {
   type SwapChoice,
 } from "@/lib/program";
 import { coercePlan } from "@/lib/plan";
-import { DAY_LABELS, laNow } from "@/lib/time";
+import { addCalendarDays, DAY_LABELS, laNow } from "@/lib/time";
 import { SAFETY_LINE, type ProfileId, type WorkoutPlan } from "@/lib/types";
 import { completeJson } from "@/server/ai";
-import { asJson, asNum, HttpError } from "@/server/http";
+import { asIso, asJson, asNum, HttpError } from "@/server/http";
 
 type ProgramRow = {
   id: string;
@@ -74,6 +74,20 @@ export async function programHome(profileId: ProfileId) {
       break;
     }
   }
+  const done = await completionMap(profileId);
+  const dates = blockDates(program.start_date, position.week);
+  const weekDays = [1, 2, 3, 4, 5, 6, 0].map((dayOfWeek) => {
+    const slot = week?.days.find((item) => item.dayOfWeek === dayOfWeek);
+    return {
+      dayOfWeek,
+      label: DAY_LABELS[dayOfWeek] ?? "Day",
+      short: (DAY_LABELS[dayOfWeek] ?? "Day").slice(0, 3),
+      dateKey: dates[dayOfWeek] ?? "",
+      dateNumber: Number((dates[dayOfWeek] ?? "").slice(8)) || 0,
+      workoutId: slot?.workoutId ?? null,
+      completedAt: slot ? done.get(slot.workoutId) ?? null : null,
+    };
+  });
   return {
     program: {
       id: program.id,
@@ -82,11 +96,14 @@ export async function programHome(profileId: ProfileId) {
       currentWeek: position.week,
       complete: position.complete,
       cue: week?.cue ?? "",
+      rangeLabel: rangeLabel(program.start_date, position.week),
+      streak: streakFor(weeks, done, position.week, now.dayOfWeek),
       todayWorkout: workout,
       todayOnly: Boolean(override[0]),
       todayNote: override[0]?.note ?? "",
       next: position.complete ? null : next,
       days: (week?.days ?? []).map((day) => day.dayOfWeek),
+      weekDays,
     },
   };
 }
@@ -98,10 +115,29 @@ export async function programWeek(profileId: ProfileId, weekNumber: number) {
   const position = currentBlockWeek(program.start_date, now.dateKey);
   const weeks = asJson<WeekSlot[]>(program.weeks);
   const week = weeks.find((item) => item.weekNumber === clampWeek(weekNumber)) ?? weeks[0];
-  const days = [];
+  const done = await completionMap(profileId);
+  const dates = blockDates(program.start_date, week?.weekNumber ?? 1);
+  const days: {
+    dayOfWeek: number;
+    label: string;
+    dateKey: string;
+    completedAt: string | null;
+    id: string;
+    title: string;
+    durationMin: number;
+    plan: WorkoutPlan;
+  }[] = [];
   for (const day of week?.days ?? []) {
     const full = await workoutFull(profileId, day.workoutId);
-    if (full) days.push({ dayOfWeek: day.dayOfWeek, label: DAY_LABELS[day.dayOfWeek] ?? "Day", ...full });
+    if (full) {
+      days.push({
+        dayOfWeek: day.dayOfWeek,
+        label: DAY_LABELS[day.dayOfWeek] ?? "Day",
+        dateKey: dates[day.dayOfWeek] ?? "",
+        completedAt: done.get(day.workoutId) ?? null,
+        ...full,
+      });
+    }
   }
   return {
     program: {
@@ -112,8 +148,21 @@ export async function programWeek(profileId: ProfileId, weekNumber: number) {
       complete: position.complete,
       viewingWeek: week?.weekNumber ?? 1,
       cue: week?.cue ?? "",
+      rangeLabel: rangeLabel(program.start_date, week?.weekNumber ?? 1),
+      streak: streakFor(weeks, done, position.week, now.dayOfWeek),
+      plateau: await plateauNames(profileId),
       questionnaire: asJson<Questionnaire>(program.questionnaire),
       days,
+      calendar: [1, 2, 3, 4, 5, 6, 0].map((dayOfWeek) => {
+        const match = days.find((day) => day.dayOfWeek === dayOfWeek);
+        return {
+          dayOfWeek,
+          short: (DAY_LABELS[dayOfWeek] ?? "").slice(0, 3),
+          dateKey: dates[dayOfWeek] ?? "",
+          dateNumber: Number((dates[dayOfWeek] ?? "").slice(8)) || 0,
+          workout: match ?? null,
+        };
+      }),
     },
   };
 }
@@ -195,12 +244,14 @@ export async function moveProgramDay(profileId: ProfileId, body: Record<string, 
   const program = await activeRow(profileId);
   if (!program) throw new HttpError(404, "Build a program first.");
   const weeks = asJson<WeekSlot[]>(program.weeks);
-  if (weeks.some((week) => week.days.some((day) => day.dayOfWeek === toDay))) {
-    throw new HttpError(400, "That day already has a workout. Pick an open day.");
-  }
+  const occupied = weeks.some((week) => week.days.some((day) => day.dayOfWeek === toDay));
   const next = weeks.map((week) => ({
     ...week,
-    days: week.days.map((day) => (day.dayOfWeek === fromDay ? { ...day, dayOfWeek: toDay } : day)),
+    days: week.days.map((day) => {
+      if (day.dayOfWeek === fromDay) return { ...day, dayOfWeek: toDay };
+      if (occupied && day.dayOfWeek === toDay) return { ...day, dayOfWeek: fromDay };
+      return day;
+    }),
   }));
   await sql("update programs set weeks = $2::jsonb where id = $1 and profile_id = $3", [
     program.id,
@@ -264,9 +315,9 @@ async function saveBuiltProgram(profileId: ProfileId, questionnaire: Questionnai
   }
   const id = randomUUID();
   await sql(
-    `insert into programs (id, profile_id, title, status, start_date, source, questionnaire, weeks)
-     values ($1, $2, $3, 'active', $4, $5, $6::jsonb, $7::jsonb)`,
-    [id, profileId, built.title, now.dateKey, source, JSON.stringify(questionnaire), JSON.stringify(weeks)],
+    `insert into programs (id, profile_id, title, status, start_date, source, questionnaire, weeks, original_weeks)
+     values ($1, $2, $3, 'active', $4, $5, $6::jsonb, $7::jsonb, $8::jsonb)`,
+    [id, profileId, built.title, now.dateKey, source, JSON.stringify(questionnaire), JSON.stringify(weeks), JSON.stringify(weeks)],
   );
   await sql("delete from day_overrides where profile_id = $1", [profileId]);
   return programWeek(profileId, 1);
@@ -415,6 +466,83 @@ async function takeProgramToken(): Promise<boolean> {
     [`program:${hour}`],
   );
   return Number(rows[0]?.count ?? 1) <= 12;
+}
+
+export async function restoreProgram(profileId: ProfileId, weekNumber: number) {
+  const program = await activeRow(profileId);
+  if (!program) throw new HttpError(404, "Build a program first.");
+  const rows = await sql<{ original_weeks: unknown }>("select original_weeks from programs where id = $1", [program.id]);
+  const original = rows[0]?.original_weeks ? asJson<WeekSlot[]>(rows[0].original_weeks) : null;
+  if (!original) throw new HttpError(400, "This program has no earlier schedule to restore.");
+  await sql("update programs set weeks = $2::jsonb where id = $1", [program.id, JSON.stringify(original)]);
+  return programWeek(profileId, weekNumber);
+}
+
+async function completionMap(profileId: string) {
+  const rows = await sql<{ workout_id: string; completed_at: unknown }>(
+    `select workout_id, max(completed_at) as completed_at
+     from sessions
+     where profile_id = $1 and status = 'completed' and workout_id is not null
+     group by workout_id`,
+    [profileId],
+  );
+  const map = new Map<string, string>();
+  for (const row of rows) {
+    if (row.workout_id) map.set(row.workout_id, asIso(row.completed_at));
+  }
+  return map;
+}
+
+async function plateauNames(profileId: string) {
+  const rows = await sql<{ exercise_name: string; sessions: number; lo: unknown; hi: unknown }>(
+    `select exercise_name, count(distinct session_id)::int as sessions, min(weight_lb) as lo, max(weight_lb) as hi
+     from set_logs where profile_id = $1 and weight_lb is not null
+     group by exercise_name`,
+    [profileId],
+  );
+  return rows
+    .filter((row) => Number(row.sessions) >= 3 && Number(row.lo) === Number(row.hi))
+    .map((row) => row.exercise_name);
+}
+
+function weekWindow(startDate: string, weekNumber: number) {
+  const blockStart = addCalendarDays(startDate, (weekNumber - 1) * 7);
+  const back = blockStart.dayOfWeek === 0 ? 6 : blockStart.dayOfWeek - 1;
+  const monday = addCalendarDays(blockStart.dateKey, -back);
+  const sunday = addCalendarDays(monday.dateKey, 6);
+  return { monday, sunday };
+}
+
+function blockDates(startDate: string, weekNumber: number): Record<number, string> {
+  const { monday } = weekWindow(startDate, weekNumber);
+  const dates: Record<number, string> = {};
+  for (let offset = 0; offset < 7; offset += 1) {
+    const day = addCalendarDays(monday.dateKey, offset);
+    dates[day.dayOfWeek] = day.dateKey;
+  }
+  return dates;
+}
+
+function rangeLabel(startDate: string, weekNumber: number) {
+  const { monday, sunday } = weekWindow(startDate, weekNumber);
+  const fmt = (key: string) => {
+    const [y, m, d] = key.split("-").map(Number);
+    return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(y, m - 1, d, 12)));
+  };
+  return `${fmt(monday.dateKey)} - ${fmt(sunday.dateKey)}`;
+}
+
+function streakFor(weeks: WeekSlot[], done: Map<string, string>, currentWeek: number, today: number) {
+  const slots = weeks
+    .flatMap((week) => week.days.map((day) => ({ ...day, weekNumber: week.weekNumber })))
+    .sort((a, b) => a.weekNumber - b.weekNumber || ((a.dayOfWeek + 6) % 7) - ((b.dayOfWeek + 6) % 7));
+  const due = slots.filter((slot) => slot.weekNumber < currentWeek || (slot.weekNumber === currentWeek && ((slot.dayOfWeek + 6) % 7) <= ((today + 6) % 7)));
+  let streak = 0;
+  for (const slot of due) {
+    if (done.has(slot.workoutId)) streak += 1;
+    else streak = 0;
+  }
+  return streak;
 }
 
 function clampWeek(value: number): number {

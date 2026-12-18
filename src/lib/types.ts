@@ -71,6 +71,7 @@ export type SetLog = {
   setNumber: number;
   weightLb: number | null;
   reps: number | null;
+  effort: string | null;
 };
 
 export type Session = {
